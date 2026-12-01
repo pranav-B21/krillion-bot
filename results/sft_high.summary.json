@@ -1,0 +1,47 @@
+{
+ "name": "sft_high",
+ "model": "Qwen/Qwen2.5-1.5B-Instruct",
+ "adapter": "adapters/sft_high",
+ "style": "plain",
+ "split": "test",
+ "prompts": 128,
+ "samples": 16,
+ "temp": 1.0,
+ "generation_seconds": 739.4,
+ "valid_rate": [
+  0.1289,
+  0.105,
+  0.1558
+ ],
+ "points_per_guess": [
+  8.9111,
+  7.1948,
+  10.7985
+ ],
+ "points_per_valid_guess": 69.13,
+ "high_tier_share_of_valid": 0.5417,
+ "valid_tier_mix": {
+  "plankton": 0.0303,
+  "tooclever": 0.0,
+  "schooler": 0.0985,
+  "rare": 0.3295,
+  "deepcut": 0.5379,
+  "krillion": 0.0038
+ },
+ "unique_rate": 0.9971,
+ "game_points_5_guesses": [
+  22.5391,
+  16.9531,
+  28.6338
+ ],
+ "greedy_valid_rate": [
+  0.3828,
+  0.3045,
+  0.4688
+ ],
+ "greedy_points": [
+  21.5234,
+  16.4443,
+  26.9932
+ ]
+}

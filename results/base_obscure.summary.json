@@ -1,0 +1,47 @@
+{
+ "name": "base_obscure",
+ "model": "Qwen/Qwen2.5-1.5B-Instruct",
+ "adapter": null,
+ "style": "obscure",
+ "split": "test",
+ "prompts": 128,
+ "samples": 16,
+ "temp": 1.0,
+ "generation_seconds": 84.0,
+ "valid_rate": [
+  0.457,
+  0.4092,
+  0.5059
+ ],
+ "points_per_guess": [
+  15.0439,
+  13.2763,
+  16.8726
+ ],
+ "points_per_valid_guess": 32.92,
+ "high_tier_share_of_valid": 0.078,
+ "valid_tier_mix": {
+  "plankton": 0.3707,
+  "tooclever": 0.0,
+  "schooler": 0.3504,
+  "rare": 0.2009,
+  "deepcut": 0.0769,
+  "krillion": 0.0011
+ },
+ "unique_rate": 0.7305,
+ "game_points_5_guesses": [
+  27.1094,
+  22.4609,
+  31.7969
+ ],
+ "greedy_valid_rate": [
+  0.5469,
+  0.4609,
+  0.6328
+ ],
+ "greedy_points": [
+  14.6484,
+  11.249,
+  18.4766
+ ]
+}
