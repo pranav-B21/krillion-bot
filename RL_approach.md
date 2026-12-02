@@ -27,6 +27,10 @@ Train only on rare answers the model already knows, instead of long-tail answers
 
 Success: game points above the "be obscure" baseline (27) without the valid rate falling below base (~51%).
 
+## After RFT: list-reward GRPO
+
+Full design: [`RL_PLAN.md`](RL_PLAN.md). Offline sheet points as reward, held-out recent prompts, list submission, invalidity penalty, optional Krillion-in-list bonus, then thinking/tools once single-turn GRPO works. Do not init GRPO from raw `sft_high`.
+
 ## Later
 
 - Steering vector toward rare answers (mean activation difference, rare vs common answers to the same prompts), scored with the same harness.

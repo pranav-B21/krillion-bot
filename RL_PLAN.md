@@ -1,0 +1,146 @@
+# RL plan: rare answers on fresh prompts
+
+Branch: `finetune-rarity-experiment`
+Status: design only (no GRPO trainer in the repo yet)
+Related: [`NEXT_STEPS.md`](NEXT_STEPS.md) (RFT first), [`LOGBOOK.md`](LOGBOOK.md) (SFT results)
+
+## Goal
+
+Get a small open model to name **One in a Krillion** answers on prompts it has never seen.
+
+Past answer sheets give an automatic reward (points 10-100 if the guess is on the sheet, penalty if not). That is the same shape as RL for math: checkable answers, no human preference model. Training uses older dives. Evaluation uses held-out recent dives, so the model cannot memorize yesterday's sheet. It has to learn a strategy that transfers: skip the obvious picks, go to subtypes and technical names, stay real.
+
+Near-term proxy (same as the rest of the repo): raise game score over the "be obscure" baseline without inventing answers. Krillion-tier hits stay the north-star metric.
+
+## Why not stop at SFT
+
+| run (128 test prompts, 16 samples) | valid | pts / valid | game pts (first valid of 5) | krillion hits |
+|---|---|---|---|---|
+| base, plain | 51% | 24 | 22.3 | ~1 |
+| base, obscure prompt | 46% | 33 | 27.1 | ~1 |
+| SFT all sheet answers | 18% | 56 | 27.8 | 0 |
+| SFT Deep Cut + Krillion | 13% | 69 | 22.5 | 1 |
+
+SFT on high scorers makes valid answers rarer and teaches the *style* of rarity. Hand audit: ~61% of `sft_high` misses look invented vs ~11% for base. Fine-tuning never shows a wrong answer, so there is no pressure to stay on the sheet. RL can penalize made-up answers explicitly. Comparing SFT, RFT, and GRPO on the same held-out split is the clean experiment.
+
+Even `sft_high` is ~98% Deep Cut and &lt;2% Krillion rows. Pure "reward only 100-pointers" is too sparse to train from scratch (about 1 Krillion answer per sheet among hundreds or thousands of accepted answers).
+
+## What already exists
+
+| Piece | Where | Notes |
+|---|---|---|
+| Offline sheet labels | `data/raw/`, `krillion/data.py` | Daily mode only; tier ↔ score |
+| Chronological splits | `data/splits.json` | train 755 / val 61 / test 128; 21 near-dupes dropped |
+| Autocorrect-ish matcher | `krillion/match.py` | Undercounts (no hidden game aliases) |
+| Sample-and-score eval | `scripts/evaluate.py` | 16 samples/prompt; groups look like GRPO rollouts, but only for measurement |
+| LoRA SFT adapters | `adapters/sft_*` | Warm starts; do **not** init RL from raw `sft_high` (13% valid) |
+| Log-P rarity probe | research session / `NEXT_STEPS.md` | Spearman ~0.82 with tier; unused in code. `wordfreq` is in deps, unused |
+
+Missing for this plan: list submission format, list reward, thinking/tool tags, GRPO training loop.
+
+## Reward design
+
+Absolute sheet score is already a rarity ranking (10 → 100). Normalizing by sheet max does almost nothing (948/965 sheets already top out at 100). Useful relative signal comes from **within-group GRPO** (8 rollouts on the same prompt; nudge toward above-average ones) and optionally from model log P as a rarity feature.
+
+Proposed list reward (training and eval share this code):
+
+```text
+guesses = dedupe(parse_final_list(completion))[:K]   # K = 3..5
+scores  = [sheet_match(g).points or 0 for g in guesses]
+n_bad   = count of guesses with no sheet match
+
+reward  = sum(scores) / 100
+        - λ * n_bad
+        - μ * n_duplicates
+        + β * (1 if any tier == krillion else 0)
+```
+
+Start with small β (or β = 0) until Deep Cut hits are reliable. Raise β once validity holds. Keep matching **strict** during training so the policy cannot game fuzzy aliases (loose match taught the game its own sea donkey / sea monkey slip).
+
+Curriculum:
+
+1. Credit Deep Cut / Rare as intermediate signal.
+2. Add a Krillion-in-list bonus.
+3. Optionally down-weight giant sheets (`score / log(1 + sheet_size)`) so open-ended Spotify/album dives do not flood the gradient with easy 85s.
+
+Train preferentially on sheets with ≤500 answers early (~568 train prompts, most still have a Krillion). Test stays the full chronological holdout; report a size-matched ablation so sheet-size shift (train median ~120 vs test ~3.9k) is visible.
+
+## Policy format (later phases)
+
+Single answer only (today's prompts) is phase 0. Target format for RL:
+
+```text
+<think>
+Obvious: ... Avoid those. Subcategories: ...
+</think>
+<search>optional query</search>
+<extract>optional facts from tool result</extract>
+<answer>
+- candidate 1
+- candidate 2
+- candidate 3
+</answer>
+```
+
+The policy learns **when to stop searching and emit `<answer>`** if each tool step costs a small penalty and a better list raises reward.
+
+Tool backend is not in the dump (prompts + sheets only). Options when we get there: Wikipedia/Wikidata with a disk cache, or frozen category doc packs. "Ask a human for clarification" is out of scope; prompts are fixed.
+
+## Experiment ladder
+
+Reuse the same matcher, splits, and (once written) reward helper every step.
+
+| # | Step | Success criteria | Depends on |
+|---|---|---|---|
+| 0 | **RFT** (rejection sampling), as in `NEXT_STEPS.md` | Game pts &gt; obscure (~27) and valid ≥ ~51% | Existing eval |
+| 1 | **List metrics** in eval (`list_max`, `list_sum`, `hit_krillion`, `n_valid_unique`) | Re-baseline base / obscure / SFT / RFT under the same objective | `krillion/reward.py` |
+| 2 | **Answer-time loop** (no training): sample N → drop high log-P commons → keep rarest sheet-valids | Beats obscure on list metrics without a trainer | Log-P scoring helper |
+| 3 | **List-reward GRPO** on Qwen 0.5B-1.5B + LoRA, init from RFT (not `sft_high`), sheets ≤500 | Improves `list_max` / Deep Cut rate vs RFT; invent rate does not spike | Reward + generate groups |
+| 4 | **`<think>`** with longer `max_tokens`, same reward | Better exploration without validity collapse | Phase 3 |
+| 5 | **Search / extract** + step penalty | Policy asks when stuck, finalizes when ready; krillion-in-list rate up | Phase 4 + tool env |
+
+Phase 0 is already specified in `NEXT_STEPS.md`. Phases 1-3 are the first RL code surface.
+
+## Minimal code to add
+
+1. `krillion/reward.py`  
+   Score a list of guesses against a `SheetMatcher`. Return scalar reward + diagnostics (tiers, invalid count, krillion flag).
+
+2. `krillion/prompts.py`  
+   New `list` style (and later `think`). Parser that extracts a final answer list; tolerate optional `<think>` blocks. Today's `clean_output` keeps the first line only and will not work for lists.
+
+3. `scripts/evaluate.py`  
+   Factor generation; add `score_list_prompt` using `reward.py`. Report list metrics next to the old "first valid of 5" game score so old runs stay comparable.
+
+4. `scripts/grpo_train.py` (or `krillion/rl.py` + thin CLI)  
+   For each train prompt: sample G completions → offline reward → within-group advantages → LoRA update (MLX loop or HF/TRL). Offline sheets only; no judge model.
+
+5. Tests  
+   Matcher-backed reward cases (all invalid, mixed list, krillion bonus, dedupe). Parser cases (plain list, fenced list, think+answer).
+
+Do not build tools or multi-turn until list-GRPO beats the obscure baseline on list metrics without a validity collapse.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Krillion sparsity (~1 per sheet) | Shape with Deep Cut; small β; report `hit_krillion` separately |
+| Invention (SFT-high failure mode) | Invalidity penalty; init from RFT; audit misses |
+| Matcher gaming | Strict match in training; hand-audit samples |
+| Sheet-size train/test shift | Cap train sheets; size-matched test ablation |
+| Compute (think × G samples × hundreds of prompts) | Short CoT first; sheet subset; MLX LoRA. TRL on Apple GPU is slow; Tinker is an option for bigger runs later |
+| One-trick strategies (always emit one technical subtype) | Check held-out answer diversity |
+
+## Non-goals (this plan)
+
+- Live play against today's unpublished sheet (that would leak the reveal).
+- Training on test dates.
+- Replacing RFT; RFT is the validity-preserving warm start before GRPO.
+- Shipping the hot/cold typing assistant (log-P probe supports it; tracked under `NEXT_STEPS.md` "Later").
+
+## Decision log
+
+- **Offline sheet reward** over preference models: labels already exist and match the game.
+- **List objective** over single first-valid: closer to "get a Krillion in the bag" and to how we would actually use the bot.
+- **RFT before GRPO**: evidence from `sft_high` that rarity-only imitation invents.
+- **Tools after single-turn list GRPO**: smallest experiment that can still fail usefully.
