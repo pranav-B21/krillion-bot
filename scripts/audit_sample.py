@@ -18,6 +18,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
     ap.add_argument("-n", type=int, default=30)
+    ap.add_argument("--list", action="store_true", help="Audit strict misses in scored lists")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     sheets = load_sheets()
@@ -25,12 +26,17 @@ def main():
         misses = []
         for line in (ROOT / "results" / f"{run}.jsonl").open():
             r = json.loads(line)
-            for g, ok in zip(r["samples"], r["valid"]):
+            if args.list:
+                guesses = ((guess, tier is not None) for row in r["lists"]
+                           for guess, tier in zip(row["guesses"], row["tiers"]))
+            else:
+                guesses = zip(r["samples"], r["valid"])
+            for g, ok in guesses:
                 if not ok and normalize(g):
                     misses.append((r["key"], r["prompt"], g))
         rng = random.Random(args.seed)
         sample = rng.sample(misses, min(args.n, len(misses)))
-        out = ROOT / "results" / f"{run}.audit.jsonl"
+        out = ROOT / "results" / f"{run}{'.list' if args.list else ''}.audit.jsonl"
         with out.open("w") as f:
             for key, prompt, guess in sample:
                 near = process.extract(guess, list(sheets[key].answers), scorer=fuzz.WRatio, limit=3)

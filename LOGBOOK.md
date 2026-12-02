@@ -83,3 +83,31 @@ docs (`CLAUDE.md`, `README.md`, this logbook).
 2. Tighten fuzzy matching for multi-word answers (e.g. require the edits to fall in one token) and add a test for "Bubu Chicken".
 3. Run the rejection-sampling fine-tune (`NEXT_STEPS.md`) with ~300 iters.
 4. Try a larger model (Qwen 7B), since invention looks like a knowledge limit of the 1.5B model.
+
+---
+
+## 003 · 2026-12-01 · Codex · Offline list GRPO implementation
+
+**Goal:** implement phases 0–3 of `RL_PLAN.md` using local answer sheets and MLX.
+
+**Done**
+
+- Added rejection-sampled RFT data generation, strict list reward, list parsing, eval metrics,
+  log-probability ranking, a sheet-assisted baseline, and an MLX GRPO LoRA trainer.
+- Kept the historical fuzzy matcher for the legacy game metrics. List evaluation and training share
+  normalized exact matching, invalid and duplicate penalties, and the optional Krillion bonus.
+- Added test coverage for parsing, reward, ranking, and group advantages.
+
+**Results**
+
+- 15 unit tests passed. An Apple GPU smoke run retained 6 train and 19 validation examples,
+  completed 2 RFT steps, and made 4 optimizer updates across 6 GRPO groups.
+- The saved GRPO adapter reloaded. On 4 validation prompts, `rl_plan_smoke_grpo_val` had mean
+  list max 8.75 and strict list validity 37.5%. `rl_plan_smoke_logp_val` scored 30.0 and 16.25%,
+  respectively. Both had zero Krillion hits and used different sampling modes and sample counts.
+
+**Conclusions and next steps**
+
+- The smoke run verified data generation, training, checkpoint reload, and scoring. The GRPO
+  completion often contained only one guess. Run full RFT and compare the list policies on
+  validation before deciding whether to advance to thinking or tools.

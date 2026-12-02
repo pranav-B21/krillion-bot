@@ -1,7 +1,7 @@
 # RL plan: rare answers on fresh prompts
 
 Branch: `finetune-rarity-experiment`
-Status: design only (no GRPO trainer in the repo yet)
+Status: phases 0–3 implemented and smoke-tested. Full training and held-out comparison are pending.
 Related: [`NEXT_STEPS.md`](NEXT_STEPS.md) (RFT first), [`LOGBOOK.md`](LOGBOOK.md) (SFT results)
 
 ## Goal
@@ -36,7 +36,7 @@ Even `sft_high` is ~98% Deep Cut and &lt;2% Krillion rows. Pure "reward only 100
 | LoRA SFT adapters | `adapters/sft_*` | Warm starts; do **not** init RL from raw `sft_high` (13% valid) |
 | Log-P rarity probe | research session / `NEXT_STEPS.md` | Spearman ~0.82 with tier; unused in code. `wordfreq` is in deps, unused |
 
-Missing for this plan: list submission format, list reward, thinking/tool tags, GRPO training loop.
+List submission, reward, and the single-turn GRPO loop now exist. Thinking and tools remain later phases.
 
 ## Reward design
 
@@ -144,3 +144,46 @@ Do not build tools or multi-turn until list-GRPO beats the obscure baseline on l
 - **List objective** over single first-valid: closer to "get a Krillion in the bag" and to how we would actually use the bot.
 - **RFT before GRPO**: evidence from `sft_high` that rarity-only imitation invents.
 - **Tools after single-turn list GRPO**: smallest experiment that can still fail usefully.
+
+## Run phases 0–3
+
+Use the committed chronological splits and the prepared local answer sheets. Run from
+the repository root with the MLX environment active.
+
+```bash
+python -m scripts.prepare_rft
+mlx_lm.lora -c configs/lora.yaml --data data/sft/sft_rft --adapter-path adapters/sft_rft --iters 300
+python -m scripts.evaluate --name rft_plain_val --adapter adapters/sft_rft --split val
+
+python -m scripts.evaluate --name base_plain_list_val --style plain --split val
+python -m scripts.evaluate --name base_obscure_list_val --style obscure --split val
+python -m scripts.evaluate --name base_native_list_val --style list --split val
+python -m scripts.evaluate --name sft_all_list_val --style list --adapter adapters/sft_all --split val
+python -m scripts.evaluate --name sft_high_list_val --style list --adapter adapters/sft_high --split val
+python -m scripts.evaluate --name rft_native_list_val --style list --adapter adapters/sft_rft --split val
+python -m scripts.evaluate --name obscure_logp_val --style obscure --list-ranking logp --split val
+python -m scripts.evaluate --name obscure_sheet_oracle_val --style obscure --list-ranking sheet-oracle --split val
+
+python -m scripts.grpo_train --rft-adapter adapters/sft_rft --output adapters/grpo_list
+python -m scripts.evaluate --name grpo_native_list_val --style list --adapter adapters/grpo_list --split val
+python -m scripts.compare base_obscure_list_val base_native_list_val sft_all_list_val sft_high_list_val rft_native_list_val grpo_native_list_val
+python -m scripts.audit_sample --list grpo_native_list_val
+```
+
+Native list mode scores each completion independently. Single-answer modes pool one
+list per prompt from the sampled completions, and report the original first-valid
+game score alongside it. For a prompt-only comparison, compare the base, SFT, RFT,
+and GRPO adapters with `--style list` and identical sampling settings. For a
+sample-and-rank comparison, keep the single-answer prompt and sample count
+constant. `logp` ranks candidates by ascending mean generated-token log probability.
+`sheet-oracle` also filters candidates against the revealed sheet, giving an offline
+upper bound for this ranking strategy on the sampled candidates.
+
+List validity uses normalized exact matches. The reward charges one invalid-answer
+penalty for an empty submission and defaults to a zero Krillion bonus. Both trainer
+and evaluator accept `--krillion-bonus` and `--scale-by-sheet-size`. The trainer takes
+one on-policy update per group with differing rewards and samples only train
+sheets of at most 500 answers by default. Eval reports bootstrap intervals for the
+full chosen split and the subset meeting the same size cap. Use validation to
+choose settings, then rerun the selected comparisons with `--split test` and
+fresh run names.

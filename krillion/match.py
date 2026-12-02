@@ -52,6 +52,7 @@ class SheetMatcher:
     """
 
     def __init__(self, answers: dict[str, tuple[str, int]]):
+        self.sheet_size = len(answers)
         self.exact: dict[str, tuple[str, str, int]] = {}
         for ans, (tier, score) in answers.items():
             n = normalize(ans)
@@ -65,10 +66,12 @@ class SheetMatcher:
                     self.short[s] = (ans, tier, score)
         self.keys = list(self.exact)
 
-    def lookup(self, guess: str) -> tuple[str, str, int] | None:
+    def lookup(self, guess: str, *, strict: bool = False) -> tuple[str, str, int] | None:
         n = normalize(guess)
         if not n:
             return None
+        if strict:
+            return self.exact.get(n)
         for v in _variants(n):
             if v in self.exact:
                 return self.exact[v]
