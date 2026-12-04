@@ -22,7 +22,8 @@ def main():
                "unique_rate", "game_points_5_guesses", "greedy_valid_rate", "greedy_points"]
     if any("list_max" in r for r in runs):
         metrics += ["list_max", "list_sum", "hit_deepcut_or_better", "hit_krillion",
-                    "n_valid_unique", "list_valid_rate", "list_slot_valid_rate", "list_answer_diversity"]
+                    "n_valid_unique", "list_valid_rate", "list_slot_valid_rate",
+                    "multi_answer_rate", "list_pcmd", "list_answer_diversity"]
     width = max(len(m) for m in metrics) + 2
     print("".ljust(width) + "".join(r["name"].ljust(26) for r in runs))
     for m in metrics:

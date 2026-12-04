@@ -244,3 +244,27 @@ docs (`CLAUDE.md`, `README.md`, this logbook).
 
 **Next**
 - Execute `RL_PLAN_Optimized.md` starting with Phase 0–1 (matcher/eval cleanup + fixed Dr. GRPO on `sft_rft_list`) and Phase 2 (local Wikipedia + pageviews/`wordfreq` tool harness ceiling test on `val`).
+
+---
+
+## 006 · 2026-12-04 · Cursor agent · Implemented Phase 0, Phase 1 (Dr. GRPO), and Phase 2 (WikiToolBox + KrillionToolEnv)
+
+**Goal:** implement the matcher/eval fixes (Phase 0), upgraded Dr. GRPO trainer + convex rarity reward (Phase 1), and local Wikipedia + familiarity agent environment (Phase 2) on `rl-plan-optimized`.
+
+**Done**
+- **Phase 0 (`krillion/match.py`, `krillion/reward.py`, `scripts/evaluate.py`, `scripts/compare.py`):**
+  - Tightened 2-edit multi-word fuzzy matching (`_valid_fuzzy_hit`) so short-word substitutions like `"Bubu Chicken" → "Hulu chicken"` are rejected.
+  - Added `mode="semi_strict"` (exact + plural + short forms, no Levenshtein).
+  - Added `pairwise_correct_mode_diversity` (`PCMD`), `multi_answer_rate`, `first_guess_deepcut_or_better`, `first_guess_krillion`, and `any_sample_krillion` to `scripts/evaluate.py` and `scripts/compare.py`.
+- **Phase 1 (`krillion/rl.py`, `krillion/reward.py`, `scripts/grpo_train.py`):**
+  - Added Dr. GRPO (`normalize_std=False`, fixed token denominator `max_tokens`), outcome-based group filtering (`should_update_group`), uniqueness-aware positive advantage reweighting (`1 / f^α`), multi-prompt gradient accumulation (`--prompts-per-step`), global grad norm clipping, and LoRA-weight-swap reference KL (`--kl-coef`, Schulman k3 estimator).
+  - Added convex rarity list reward (`reward_mode="convex"`, all `K` slots scored so missing slots pay `invalid_penalty`) and removed default `--sheet-cap` (`0 = no cap`).
+- **Phase 2 (`krillion/tools.py`, `krillion/agent_env.py`, `scripts/eval_agent.py`):**
+  - Built disk-cached `WikiToolBox` (`wiki_search`, `wiki_list`, `wiki_read`, `check_familiarity` backed by SQLite + Wikipedia API + `wordfreq`).
+  - Built trainer-agnostic `KrillionToolEnv` with multi-turn `<tool_call>` parsing, grounded-vs-ungrounded miss tracking, and step cost; plus `scripts/eval_agent.py` (supports both MLX and OpenAI-compatible endpoints).
+- **Tests:** 26 unit tests pass (`pytest -q`) + live Wikipedia smoke test verified `Coruro` (85) and `Olinguito` (100) / `Night of the Radishes` (100) fall in the 500–4,000 monthly pageviews "gem sweet spot" while Latin genera (<300 views, Zipf 0) miss common-name sheets.
+- **Note:** Did not launch an MLX GPU training job yet because `mlx_lm.lora` is currently running `adapters/q7b4_rft_list` (iter 200/400 as of 12:26; note val loss peaked best at iter 100 `1.046` vs iter 200 `1.281`).
+
+**Next**
+1. Once `q7b4_rft_list` finishes (freeing Metal GPU), run Phase 1 Dr. GRPO from `adapters/sft_rft_list` (or `adapters/q7b4_rft_list` iter 100) and evaluate on `val` against `rft_list_format_val`.
+2. Run Phase 2 ceiling eval on `val` (`scripts/eval_agent.py`) with a strong model / local Qwen3-4B or Qwen2.5-7B-4bit to measure retrieval headroom before Stage 3 trajectory SFT.

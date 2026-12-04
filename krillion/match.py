@@ -41,6 +41,17 @@ def _variants(norm: str) -> list[str]:
     return out
 
 
+def _valid_fuzzy_hit(norm: str, key: str, dist: int) -> bool:
+    """Reject 2-edit fuzzy matches that rewrite a short token or alter multiple words."""
+    if dist <= 1:
+        return True
+    tw1, tw2 = norm.split(), key.split()
+    if len(tw1) == len(tw2) and len(tw1) > 1:
+        diffs = [(a, b) for a, b in zip(tw1, tw2) if a != b]
+        return len(diffs) == 1 and max(len(diffs[0][0]), len(diffs[0][1])) >= 6
+    return True
+
+
 class SheetMatcher:
     """Looks up a guess in one prompt's answer sheet the way the game's autocorrect roughly does.
 
@@ -66,11 +77,17 @@ class SheetMatcher:
                     self.short[s] = (ans, tier, score)
         self.keys = list(self.exact)
 
-    def lookup(self, guess: str, *, strict: bool = False) -> tuple[str, str, int] | None:
+    def lookup(
+        self, guess: str, *, strict: bool = False, mode: str | None = None
+    ) -> tuple[str, str, int] | None:
+        if mode is None:
+            mode = "strict" if strict else "fuzzy"
+        if mode not in ("strict", "semi_strict", "fuzzy"):
+            raise ValueError(f"Unknown match mode: {mode}")
         n = normalize(guess)
         if not n:
             return None
-        if strict:
+        if mode == "strict":
             return self.exact.get(n)
         for v in _variants(n):
             if v in self.exact:
@@ -80,8 +97,15 @@ class SheetMatcher:
                 return self.exact[v]
             if v in self.short:
                 return self.short[v]
-        if len(n) < 5:
+        if mode == "semi_strict" or len(n) < 5:
             return None
-        max_edits = 1 if len(n) < 12 else 2
-        hit = process.extractOne(n, self.keys, scorer=Levenshtein.distance, score_cutoff=max_edits)
-        return self.exact[hit[0]] if hit else None
+        hit = process.extractOne(n, self.keys, scorer=Levenshtein.distance, score_cutoff=1)
+        if hit:
+            return self.exact[hit[0]]
+        if len(n) < 12:
+            return None
+        candidates = process.extract(n, self.keys, scorer=Levenshtein.distance, score_cutoff=2, limit=5)
+        for cand_key, dist, _ in candidates:
+            if _valid_fuzzy_hit(n, cand_key, int(dist)):
+                return self.exact[cand_key]
+        return None

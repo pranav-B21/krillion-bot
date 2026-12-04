@@ -12,11 +12,11 @@ from collections import Counter
 
 import numpy as np
 
-from krillion.data import ROOT, TIERS, load_sheets, load_splits
+from krillion.data import HIGH_TIERS, ROOT, TIERS, load_sheets, load_splits
 from krillion.match import SheetMatcher, normalize
 from krillion.generation import generate
 from krillion.prompts import clean_output, parse_final_list
-from krillion.reward import RewardConfig, score_list_prompt
+from krillion.reward import RewardConfig, pairwise_correct_mode_diversity, score_list_prompt
 
 RESULTS = ROOT / "results"
 
@@ -40,8 +40,21 @@ def list_summary(rows, config):
         np.mean([x["n_valid_unique"] / config.max_guesses for x in r["lists"]])
         for r in rows
     ])
+    summary["multi_answer_rate"] = bootstrap([
+        np.mean([len(x["guesses"]) >= 2 for x in r["lists"]])
+        for r in rows
+    ])
     answers = [normalize(g) for r in rows for x in r["lists"] for g in x["guesses"]]
     summary["list_answer_diversity"] = round(len(set(answers)) / max(1, len(answers)), 4)
+    pcmds = []
+    for r in rows:
+        valid_matched = [
+            normalize(m) for x in r["lists"] for m in x["matched"] if m
+        ]
+        val = pairwise_correct_mode_diversity(valid_matched)
+        if val is not None:
+            pcmds.append(val)
+    summary["list_pcmd"] = round(float(np.mean(pcmds)), 4) if pcmds else None
     return summary
 
 
@@ -91,6 +104,8 @@ def main():
     ap.add_argument("--duplicate-penalty", type=float, default=0.1)
     ap.add_argument("--krillion-bonus", type=float, default=0.0)
     ap.add_argument("--scale-by-sheet-size", action="store_true")
+    ap.add_argument("--match-mode", choices=["strict", "semi_strict", "fuzzy"], default="strict")
+    ap.add_argument("--reward-mode", choices=["linear", "convex"], default="linear")
     ap.add_argument("--size-cap", type=int, default=500)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--limit", type=int)
@@ -105,7 +120,8 @@ def main():
     if args.style == "list" and args.list_ranking != "sample":
         ap.error("list ranking uses single-answer samples; choose plain or obscure style")
     config = RewardConfig(args.max_guesses, args.invalid_penalty, args.duplicate_penalty,
-                          args.krillion_bonus, args.scale_by_sheet_size)
+                          args.krillion_bonus, args.scale_by_sheet_size,
+                          args.match_mode, args.reward_mode)
     result_path = RESULTS / f"{args.name}.jsonl"
     summary_path = RESULTS / f"{args.name}.summary.json"
     if result_path.exists() or summary_path.exists():
@@ -173,7 +189,21 @@ def main():
         f"game_points_{args.max_guesses}_guesses": bootstrap([r["game_points"] for r in per_prompt]),
         "greedy_valid_rate": bootstrap([r["greedy_valid"] for r in per_prompt]),
         "greedy_points": bootstrap([r["greedy_points"] for r in per_prompt]),
+        "first_guess_deepcut_or_better": bootstrap([
+            np.mean([t in HIGH_TIERS for t in r["tiers"]]) for r in per_prompt
+        ]),
+        "first_guess_krillion": bootstrap([
+            np.mean([t == "krillion" for t in r["tiers"]]) for r in per_prompt
+        ]),
+        "any_sample_krillion": bootstrap([
+            any(t == "krillion" for t in r["tiers"]) for r in per_prompt
+        ]),
     }
+    first_pcmds = [
+        v for r in per_prompt
+        if (v := pairwise_correct_mode_diversity([normalize(m) for m in r["matched"] if m])) is not None
+    ]
+    summary["pcmd"] = round(float(np.mean(first_pcmds)), 4) if first_pcmds else None
     summary.update(list_ranking=ranking, seed=args.seed, max_tokens=args.max_tokens,
                    generation_batch_size=args.generation_batch_size,
                    list_reward_config=vars(config), size_cap=args.size_cap)

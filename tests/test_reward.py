@@ -3,8 +3,10 @@ import pytest
 
 from krillion.match import SheetMatcher
 from krillion.prompts import parse_final_list
-from krillion.reward import RewardConfig, score_list, score_list_prompt
-from krillion.rl import group_advantages
+from krillion.reward import (
+    RewardConfig, pairwise_correct_mode_diversity, score_list, score_list_prompt,
+)
+from krillion.rl import group_advantages, should_update_group
 
 
 @pytest.fixture
@@ -66,3 +68,49 @@ def test_group_advantages():
     values = group_advantages([0.2, 0.4, 0.6])
     assert values.mean() == pytest.approx(0.0, abs=1e-6)
     assert values[0] < values[1] < values[2]
+
+
+def test_dr_grpo_and_uniqueness_advantages():
+    # Dr. GRPO preserves natural reward scale without dividing by std.
+    adv = group_advantages([-0.2, -0.1, 0.0], normalize_std=False)
+    np.testing.assert_allclose(adv, [-0.1, 0.0, 0.1], atol=1e-6)
+
+    # Uniqueness weighting downweights repeated positive modes but not negative rollouts.
+    adv_u = group_advantages(
+        [0.0, 0.0, 1.0, 1.0, 1.0],
+        normalize_std=False,
+        signatures=["__none__", "__none__", "common", "common", "unique"],
+        uniqueness_alpha=0.5,
+    )
+    assert adv_u[4] > adv_u[2]
+    assert adv_u[2] == pytest.approx(adv_u[3])
+    assert adv_u[0] == pytest.approx(adv_u[1])
+    assert adv_u[0] < 0
+
+
+def test_convex_reward_prevents_single_plankton_collapse(matcher):
+    cfg = RewardConfig(max_guesses=5, invalid_penalty=0.2, duplicate_penalty=0.15,
+                       match_mode="semi_strict", reward_mode="convex")
+    empty = score_list(matcher, [], cfg)
+    five_bad = score_list(matcher, ["a", "b", "c", "d", "e"], cfg)
+    one_plankton = score_list(matcher, ["Tuna"], cfg)
+    one_deepcut_four_bad = score_list(matcher, ["Sea cucumbers", "a", "b", "c", "d"], cfg)
+    assert empty["reward"] == pytest.approx(five_bad["reward"]) == pytest.approx(-0.2)
+    assert one_deepcut_four_bad["reward"] > one_plankton["reward"] + 0.5
+    assert one_deepcut_four_bad["n_valid_unique"] == 1  # plural matched in semi_strict
+
+
+def test_outcome_filter_skips_all_fail_penalty_groups(matcher):
+    cfg = RewardConfig(reward_mode="linear")
+    all_fail = [score_list(matcher, ["x"], cfg), score_list(matcher, ["x", "y"], cfg)]
+    assert not should_update_group(all_fail, filter_outcome=True)
+    assert should_update_group(all_fail, filter_outcome=False)
+
+    mixed = [score_list(matcher, ["Tuna"], cfg), score_list(matcher, ["x"], cfg)]
+    assert should_update_group(mixed, filter_outcome=True)
+
+
+def test_pcmd():
+    assert pairwise_correct_mode_diversity(["tuna"]) is None
+    assert pairwise_correct_mode_diversity(["tuna", "tuna"]) == pytest.approx(0.0)
+    assert pairwise_correct_mode_diversity(["tuna", "cod"]) == pytest.approx(0.5)
