@@ -111,3 +111,136 @@ docs (`CLAUDE.md`, `README.md`, this logbook).
 - The smoke run verified data generation, training, checkpoint reload, and scoring. The GRPO
   completion often contained only one guess. Run full RFT and compare the list policies on
   validation before deciding whether to advance to thinking or tools.
+
+---
+
+## 004 · 2026-12-01 to 2026-12-03 · Codex · Full RFT, GRPO, and list-format warm start
+
+**Goal:** measure the RFT and GRPO policies on held-out prompts and address the observed single-answer behavior.
+
+**Training**
+
+- RFT retained 1,598 train and 191 validation examples after 64 draws per prompt. Training retained
+  225 Deep Cuts and 8 Krillions. The train and validation rows passed split and exact-match checks.
+- The original RFT run failed with a Metal out-of-memory error while native-list evaluation ran
+  concurrently. The retry ran alone with batch 8 and four-way accumulation for 300 microbatches
+  (75 updates). Validation loss was 0.828 at microbatch 200 and 0.833 at 300. Selected the
+  200-microbatch checkpoint, `adapters/sft_rft_valbest`, before downstream evaluation.
+- GRPO ran 300 groups of eight on train sheets capped at 500 answers, using the default reward
+  and zero Krillion bonus. It completed 258 updates. The other 42 groups had tied rewards.
+- The list-format ablation started from the same RFT checkpoint and reused its accepted answers.
+  It trained on 364 multi-answer lists with 33 validation lists for 50 optimizer updates.
+  It kept up to five distinct answers per prompt, ordered by sheet score.
+- Added `--generation-batch-size` and ran the native-list evaluations with a cap of 64 to reduce
+  Metal memory use. The final comparisons ran sequentially.
+
+**Validation (61 prompts)**
+
+- `rft_plain_val` reached 56.9% legacy validity and 21.9 first-valid game points. Plain base scored
+  52.5% and 19.0. Obscure base scored 44.9% and 29.4.
+- Native-list GRPO increased mean list max by 5.19 points vs native-list RFT (paired 95% bootstrap
+  interval [3.08, 7.44]), but produced one guess in all 976 completions. Its Deep Cut-or-better
+  rate fell from the native base's 2.25% to 1.13%. All three had zero Krillion hits.
+- `rft_list_format_val` yielded multiple answers in 974 of 976 completions. With an 80-token
+  output cap per submission, list-format RFT scored 55.5 list sum and 32.2 list max. Five obscure
+  single-answer calls capped at 16 tokens each scored 40.7 and 29.6, respectively. Paired
+  differences were +14.77 [4.28, 25.12] for sum and +2.59 [-3.78, 8.87] for max. The token cap
+  holds generation allowance constant. The methods have different prompt-prefill costs.
+- On identical obscure samples, ranking by low mean token log probability reduced list sum by
+  12.46 points [-24.34, -0.25] and valid answers per list by 0.56 [-0.80, -0.31] vs sample order.
+  The sheet-assisted run is a diagnostic that uses revealed answers.
+- Sheets with at most 500 answers account for 568/755 train prompts, 11/61 validation prompts,
+  and 13/128 test prompts. Size-matched estimates have wide uncertainty.
+
+**Held-out test (128 prompts, configurations fixed using validation)**
+
+| Run | Mean strict list max | Mean strict list sum | Valid unique guesses per list | Deep Cut or better |
+| --- | ---: | ---: | ---: | ---: |
+| Base, native list | 13.23 | 14.83 | 0.50 | 2.15% |
+| RFT, native list | 12.98 | 13.30 | 0.39 | 2.10% |
+| GRPO from single-answer RFT | 14.99 | 14.99 | 0.60 | 1.51% |
+| Base, obscure, five 16-token calls | 27.34 | 43.67 | 1.44 | 4.69% |
+| List-format RFT, one 80-token call | 32.93 | 56.72 | 1.80 | 6.98% |
+
+- Plain RFT achieved 57.5% legacy validity and 26.48 first-valid game points. Against plain
+  base, the score difference was +5.82 [1.33, 10.43]. Against obscure base, it was +1.91
+  [-3.01, 6.72]. This keeps the validity gain but leaves the obscure game-score comparison open.
+- GRPO improved list max vs its native-list RFT start by +2.01 [0.52, 3.61]. It produced exactly
+  one guess in 2,047 of 2,048 completions.
+- List-format RFT produced multiple answers in 2,039 of 2,048 completions, including one strict
+  Krillion hit. Its paired differences vs the 80-token obscure baseline were +5.59 [1.36, 9.79]
+  for list max, +13.05 [5.01, 21.02] for list sum, and +0.36 [0.18, 0.53] valid guesses per list.
+  Its Deep Cut-or-better difference was +2.29 percentage points [-1.96, 5.91].
+- Intervals are paired prompt-level 95% bootstrap intervals. A single 100-point hit gives little
+  evidence about the change in Krillion hit rate.
+
+**Conclusions and next steps**
+
+- Use list-format RFT as the warm start for the next GRPO validation experiment. Evaluate it
+  against the warm start with the same prompt and token budget. Track multi-answer rate, valid
+  guesses per list, and Deep Cut-or-better rate together so a shift toward one common answer is
+  visible. Consider reward changes only against validation. Defer thinking and tools until the
+  list-trained policy shows a repeatable rarity gain.
+
+---
+
+## 004 · 2026-12-04 · Claude Code · Review of the RL runs; first 7B baseline
+
+**Goal:** review Codex's RL pipeline and its full runs (not logged in 003), then test whether a larger model knows more rare answers.
+
+**Done**
+- Read the RFT, list-SFT (`scripts/prepare_list_rft.py`, uncommitted), reward and GRPO code, and every val/test summary.
+- Downloaded `mlx-community/Qwen2.5-7B-Instruct-4bit` and ran base evals on val:
+  `q7b4_native_list_val`, `q7b4_plain_list_val`, `q7b4_obscure_list_val` (same settings as the 1.5B `base_*_list_val` runs).
+
+**Results: earlier runs (val, 61 prompts)**
+- `grpo_native_list_val` (init `sft_rft_valbest`, 300 steps): collapsed to exactly one guess per completion, 0% `<answer>` tags,
+  diversity 0.49. List valid 59% (init 33%) by naming common answers (Kim Kardashian, Christmas, shovel); Deep Cut+ 1.1% vs base 2.3%.
+  Training reward peaked ~step 150 (0.17) and fell back to 0.06. Causes: init adapter never writes lists; the 0.2 invalid penalty
+  makes extra guesses roughly break-even; one prompt per update; no KL. Clipping never triggers (one update per rollout).
+- `rft_list_format_val` (`sft_rft_list`) is the best native-list run: list max 32.2 [28.5, 35.8] vs base 13.4; game pts 36.2 vs 29.8 (CIs overlap).
+- `rft_plain_test`: valid 57.5% vs base plain 51%; game pts 26.5 vs obscure 24.6 (the same obscure config scored 27.1 in run 001, so ~2.5 pts of run-to-run noise).
+- Krillion hits: 0 in every run.
+
+**Results: 7B 4-bit vs 1.5B (val)**
+
+| | 1.5B plain | 7B plain | 1.5B obscure | 7B obscure |
+|---|---|---|---|---|
+| valid rate | 52% | 72% | 45% | 33% |
+| pts / valid guess | 24 | 22 | 37 | 49 |
+| Deep Cut share of valid | 1% | 3% | 8% | 20% |
+| game pts (5 guesses) | 19.0 | 20.7 | 29.4 | 32.2 [24.8, 40.1] |
+| pooled list max | 26.9 | 24.8 | 36.7 | 30.0 |
+
+- 7B knows more (plain valid +20 pts) and, asked to be obscure, gives much rarer valid answers, but invents and drifts more.
+  Eyeballed 25 obscure misses: ~5 switch into Chinese mid-answer, several are invented (Vallbudhinyans, Temtemisu), some are
+  real but wrong (Manta ray as non-fish) or wrapped in parentheticals/sentences. Not hand-labeled.
+- **Bug:** `q7b4_native_list_val` is not interpretable. 7B writes each guess in its own `<answer>…</answer>` block, and
+  `parse_final_list` keeps only the last block, so 96% of lists parse to one guess. Native-list eval took 347 s (vs 57 s at 1.5B).
+
+**Conclusions**
+- The GRPO result is a failed first run with visible causes, not evidence against RL.
+- Model size helps rarity at a validity cost; the 7B obscure-prompt game score is the highest base result so far but within noise.
+
+**Next**
+1. Fix `parse_final_list` to collect all `<answer>` blocks; rerun 7B native list.
+2. Hand-audit 7B obscure misses; try a terse few-shot prompt or lower temperature to cut language drift.
+3. RFT / list SFT on 7B, then GRPO from the list SFT with lower invalid penalty, multi-prompt batches and KL.
+
+---
+
+## 005 · 2026-12-04 · Cursor agent · RL pipeline audit, web research, and `RL_PLAN_Optimized.md`
+
+**Goal:** audit the existing RL pipeline, research multi-turn retrieval RL and GRPO fixes, and draft an optimized end-to-end plan on a new branch.
+
+**Done**
+- Audited `krillion/rl.py`, `krillion/reward.py`, `krillion/match.py`, `scripts/grpo_train.py`, `scripts/prepare_rft.py`, `scripts/prepare_list_rft.py`, `adapters/grpo_list/training.jsonl`, and dataset sheet statistics across splits.
+- Conducted web research on Krillion scoring mechanics, GRPO failure modes (Dr. GRPO, DAPO, phantom advantages, mode collapse / PCMD, uniqueness-aware RL), search/retrieval RL (Search-R1, R1-Searcher, ZeroSearch), and agentic RL harnesses (`verifiers` + `renderers`, Tinker, VerlTool, SkyRL-Agent, OpenPipe ART).
+- Created branch `rl-plan-optimized` and wrote [`RL_PLAN_Optimized.md`](RL_PLAN_Optimized.md).
+
+**Key findings**
+- **Premise correction:** Krillion tiers are editorially/publisher-assigned, not live player percentages; `One in a Krillion` (100 pts) is a designated satisfying/quirky gem rather than a random 1-player needle, making it learnable via retrieval + editorial-taste reranking.
+- **Six bugs in current GRPO:** phantom advantages from `/ std` on all-fail penalty groups; per-sequence `1/|y|` length bias; dead clipping (`ratio ≈ 1`) with batch=1 prompt, no KL, and no grad clip; negative-EV reward math for extra obscure guesses; single-answer warm start + `strict=True` false negatives; and `--sheet-cap 500` discarding large train sheets despite `val` median 2,443 and `test` median 3,870.
+
+**Next**
+- Execute `RL_PLAN_Optimized.md` starting with Phase 0–1 (matcher/eval cleanup + fixed Dr. GRPO on `sft_rft_list`) and Phase 2 (local Wikipedia + pageviews/`wordfreq` tool harness ceiling test on `val`).

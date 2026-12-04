@@ -39,7 +39,8 @@ def parse_final_list(text: str) -> list[str]:
     text = re.sub(r"<think\b[^>]*>.*?(?:</think\s*>|\Z)", "", text, flags=re.I | re.S)
     answers = re.findall(r"<answer\s*>(.*?)(?:</answer\s*>|\Z)", text, flags=re.I | re.S)
     if answers:
-        text = answers[-1]
+        # Some models wrap each guess in its own <answer> block; keep them all.
+        text = "\n".join(answers)
     guesses = []
     for line in text.splitlines():
         line = line.strip()

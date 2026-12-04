@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     ap.add_argument("--output", type=Path, default=ROOT / "data/sft/sft_rft")
     ap.add_argument("--samples", type=int, default=64)
+    ap.add_argument("--style", default="plain", choices=["plain", "obscure"], help="Prompt used for sampling")
     ap.add_argument("--prompt-batch", type=int, default=4)
     ap.add_argument("--limit", type=int, help="Cap prompts per split for smoke runs")
     ap.add_argument("--seed", type=int, default=0)
@@ -56,7 +57,7 @@ def main():
         rows, counts = [], Counter()
         for i in range(0, len(keys), args.prompt_batch):
             batch = [sheets[k] for k in keys[i:i + args.prompt_batch]]
-            samples = generate(model, tok, [s.prompt for s in batch], "plain", args.samples, 1.0, 24)
+            samples = generate(model, tok, [s.prompt for s in batch], args.style, args.samples, 1.0, 24)
             for sheet, guesses in zip(batch, samples):
                 for row, tier in accepted_rows(sheet, guesses, rng):
                     rows.append(row)

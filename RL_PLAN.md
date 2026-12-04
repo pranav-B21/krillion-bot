@@ -1,7 +1,7 @@
 # RL plan: rare answers on fresh prompts
 
 Branch: `finetune-rarity-experiment`
-Status: phases 0–3 implemented and smoke-tested. Full training and held-out comparison are pending.
+Status: phases 0–3 evaluated on the full chronological holdout. The single-answer RFT warm start led to one-answer GRPO outputs. A list-format warm start restored multi-answer output.
 Related: [`NEXT_STEPS.md`](NEXT_STEPS.md) (RFT first), [`LOGBOOK.md`](LOGBOOK.md) (SFT results)
 
 ## Goal
@@ -187,3 +187,25 @@ sheets of at most 500 answers by default. Eval reports bootstrap intervals for t
 full chosen split and the subset meeting the same size cap. Use validation to
 choose settings, then rerun the selected comparisons with `--split test` and
 fresh run names.
+
+### List-format warm start
+
+Build tagged lists from accepted RFT samples and continue LoRA from the selected
+single-answer RFT checkpoint. This uses the existing train and validation
+partitions and skips prompts with fewer than two distinct verified answers.
+
+```bash
+python -m scripts.prepare_list_rft
+mlx_lm.lora -c configs/lora.yaml --data data/sft/sft_rft_list \
+  --resume-adapter-file adapters/sft_rft_valbest/adapters.safetensors \
+  --adapter-path adapters/sft_rft_list --batch-size 4 --grad-accumulation-steps 2 \
+  --iters 100 --val-batches 8 --steps-per-eval 50 --save-every 50
+python -m scripts.evaluate --name rft_list_format_val --style list \
+  --adapter adapters/sft_rft_list --split val --generation-batch-size 64
+python -m scripts.evaluate --name base_obscure_80token_val --style obscure \
+  --samples 5 --max-tokens 16 --split val --generation-batch-size 64
+```
+
+The initial RFT checkpoint used for this ablation was selected at microbatch 200
+of the run with batch size 8 and four-way gradient accumulation. See the
+[logbook](LOGBOOK.md) for training details and paired comparisons.

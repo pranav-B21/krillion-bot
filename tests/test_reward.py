@@ -21,7 +21,9 @@ def matcher():
     ("```text\n1. Tuna\n2) Sea cucumber\n```", ["Tuna", "Sea cucumber"]),
     ("<think>- tuna</think><answer>\n- Sea monkey\n* Sea cucumber\n</answer>ignore",
      ["Sea monkey", "Sea cucumber"]),
-    ("<answer>Tuna</answer><answer>Sea monkey", ["Sea monkey"]),
+    ("<answer>Tuna</answer><answer>Sea monkey", ["Tuna", "Sea monkey"]),
+    ("<answer>Tuna</answer>\n<answer>Sea monkey</answer>\n<answer>Sea cucumber</answer>",
+     ["Tuna", "Sea monkey", "Sea cucumber"]),
     ("<think>Unfinished reasoning", []),
 ])
 def test_parse_final_list(text, expected):

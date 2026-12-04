@@ -1,0 +1,243 @@
+{
+ "name": "base_obscure_list_val",
+ "model": "Qwen/Qwen2.5-1.5B-Instruct",
+ "adapter": null,
+ "style": "obscure",
+ "split": "val",
+ "prompts": 61,
+ "samples": 16,
+ "temp": 1.0,
+ "generation_seconds": 144.1,
+ "valid_rate": [
+  0.4488,
+  0.3822,
+  0.5133
+ ],
+ "points_per_guess": [
+  16.3883,
+  13.6884,
+  19.1551
+ ],
+ "points_per_valid_guess": 36.52,
+ "high_tier_share_of_valid": 0.0799,
+ "valid_tier_mix": {
+  "plankton": 0.2945,
+  "tooclever": 0.0,
+  "schooler": 0.3584,
+  "rare": 0.2671,
+  "deepcut": 0.0799,
+  "krillion": 0.0
+ },
+ "unique_rate": 0.7736,
+ "game_points_5_guesses": [
+  29.4262,
+  23.1967,
+  36.3934
+ ],
+ "greedy_valid_rate": [
+  0.5738,
+  0.4426,
+  0.6885
+ ],
+ "greedy_points": [
+  18.6885,
+  12.7029,
+  25.002
+ ],
+ "list_ranking": "sample",
+ "seed": 0,
+ "max_tokens": 24,
+ "list_reward_config": {
+  "max_guesses": 5,
+  "invalid_penalty": 0.2,
+  "duplicate_penalty": 0.1,
+  "krillion_bonus": 0.0,
+  "scale_by_sheet_size": false
+ },
+ "size_cap": 500,
+ "list_max": [
+  36.7213,
+  30.0,
+  43.4426
+ ],
+ "greedy_list_max": [
+  16.3115,
+  10.9836,
+  22.0512
+ ],
+ "list_sum": [
+  60.1639,
+  47.6209,
+  73.0328
+ ],
+ "greedy_list_sum": [
+  16.3115,
+  10.9836,
+  22.0512
+ ],
+ "hit_krillion": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "greedy_hit_krillion": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "n_valid_unique": [
+  1.7705,
+  1.4426,
+  2.082
+ ],
+ "greedy_n_valid_unique": [
+  0.541,
+  0.4098,
+  0.6721
+ ],
+ "hit_deepcut_or_better": [
+  0.0984,
+  0.0328,
+  0.1803
+ ],
+ "greedy_hit_deepcut_or_better": [
+  0.0164,
+  0.0,
+  0.0492
+ ],
+ "n_invalid": [
+  3.2295,
+  2.918,
+  3.5574
+ ],
+ "greedy_n_invalid": [
+  0.459,
+  0.3279,
+  0.5902
+ ],
+ "n_duplicates": [
+  3.623,
+  2.9016,
+  4.3607
+ ],
+ "greedy_n_duplicates": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "reward": [
+  -0.4066,
+  -0.5927,
+  -0.2278
+ ],
+ "greedy_reward": [
+  0.0713,
+  -0.0025,
+  0.1467
+ ],
+ "list_valid_rate": [
+  0.3541,
+  0.2885,
+  0.4164
+ ],
+ "list_slot_valid_rate": [
+  0.3541,
+  0.2885,
+  0.4164
+ ],
+ "list_answer_diversity": 0.9934,
+ "size_matched": {
+  "prompts": 11,
+  "list_max": [
+   27.7273,
+   12.7273,
+   45.4545
+  ],
+  "greedy_list_max": [
+   15.0,
+   3.6364,
+   31.3636
+  ],
+  "list_sum": [
+   36.8182,
+   15.0,
+   63.6364
+  ],
+  "greedy_list_sum": [
+   15.0,
+   3.6364,
+   31.3636
+  ],
+  "hit_krillion": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "greedy_hit_krillion": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "n_valid_unique": [
+   1.1818,
+   0.5455,
+   1.9091
+  ],
+  "greedy_n_valid_unique": [
+   0.4545,
+   0.1818,
+   0.7273
+  ],
+  "hit_deepcut_or_better": [
+   0.0909,
+   0.0,
+   0.2727
+  ],
+  "greedy_hit_deepcut_or_better": [
+   0.0909,
+   0.0,
+   0.2727
+  ],
+  "n_invalid": [
+   3.8182,
+   3.0909,
+   4.4545
+  ],
+  "greedy_n_invalid": [
+   0.5455,
+   0.2727,
+   0.8182
+  ],
+  "n_duplicates": [
+   4.5455,
+   3.1818,
+   6.1818
+  ],
+  "greedy_n_duplicates": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "reward": [
+   -0.85,
+   -1.1864,
+   -0.4364
+  ],
+  "greedy_reward": [
+   0.0409,
+   -0.1273,
+   0.2455
+  ],
+  "list_valid_rate": [
+   0.2364,
+   0.1091,
+   0.3818
+  ],
+  "list_slot_valid_rate": [
+   0.2364,
+   0.1091,
+   0.3818
+  ],
+  "list_answer_diversity": 1.0
+ }
+}

@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--temp", type=float, default=1.0)
     ap.add_argument("--max-guesses", type=int, default=5)
     ap.add_argument("--max-tokens", type=int)
+    ap.add_argument("--generation-batch-size", type=int, default=256)
     ap.add_argument("--list-ranking", choices=["sample", "logp", "sheet-oracle"], default="sample")
     ap.add_argument("--invalid-penalty", type=float, default=0.2)
     ap.add_argument("--duplicate-penalty", type=float, default=0.1)
@@ -97,7 +98,7 @@ def main():
 
     if args.max_tokens is None:
         args.max_tokens = 80 if args.style == "list" else 24
-    if min(args.samples, args.max_guesses, args.max_tokens, args.size_cap) < 1:
+    if min(args.samples, args.max_guesses, args.max_tokens, args.size_cap, args.generation_batch_size) < 1:
         ap.error("sample, guess, token, and sheet-size limits must be positive")
     if not np.isfinite(args.temp) or args.temp < 0 or (args.limit is not None and args.limit < 1):
         ap.error("temperature must be nonnegative and limit must be positive")
@@ -123,11 +124,13 @@ def main():
     model, tok = load(args.model, adapter_path=args.adapter)
     t0 = time.time()
     greedy = [g[0][0] for g in generate(
-        model, tok, prompts, args.style, 1, 0.0, args.max_tokens, max_guesses=args.max_guesses
+        model, tok, prompts, args.style, 1, 0.0, args.max_tokens, max_guesses=args.max_guesses,
+        completion_batch_size=args.generation_batch_size,
     )]
     samples = generate(
         model, tok, prompts, args.style, args.samples, args.temp, args.max_tokens,
         max_guesses=args.max_guesses, logprobs=args.list_ranking != "sample",
+        completion_batch_size=args.generation_batch_size,
     )
     gen_s = time.time() - t0
 
@@ -172,6 +175,7 @@ def main():
         "greedy_points": bootstrap([r["greedy_points"] for r in per_prompt]),
     }
     summary.update(list_ranking=ranking, seed=args.seed, max_tokens=args.max_tokens,
+                   generation_batch_size=args.generation_batch_size,
                    list_reward_config=vars(config), size_cap=args.size_cap)
     summary.update(list_summary(per_prompt, config))
     summary["size_matched"] = list_summary(
