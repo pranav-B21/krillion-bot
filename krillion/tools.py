@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -16,7 +18,7 @@ from krillion.data import ROOT
 
 DEFAULT_CACHE = ROOT / "data" / "cache" / "wiki_cache.sqlite"
 WIKI_API = "https://en.wikipedia.org/w/api.php"
-USER_AGENT = "krillion-bot-research/0.1 (local RL retrieval research)"
+USER_AGENT = "KrillionBotResearch/0.1 (https://github.com/pranavbelligundu/krillion-bot; local-rl-research)"
 
 _SKIP_PREFIXES = (
     "wikipedia:", "help:", "portal:", "template:", "template talk:", "talk:",
@@ -31,10 +33,19 @@ _SKIP_EXACT = {
 _HTML_TAG = re.compile(r"<[^>]+>")
 
 
-def _http_get_json(url: str, timeout: float = 10.0) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def _http_get_json(url: str, timeout: float = 15.0, max_retries: int = 4) -> dict:
+    for attempt in range(max_retries):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 503) and attempt + 1 < max_retries:
+                retry_after = exc.headers.get("Retry-After")
+                delay = float(retry_after) if retry_after and retry_after.isdigit() else 1.5 * (2 ** attempt)
+                time.sleep(min(delay, 12.0))
+                continue
+            raise
 
 
 def phrase_zipf(text: str) -> float:
@@ -103,11 +114,14 @@ class WikiToolBox:
         cache_path: Path | str = DEFAULT_CACHE,
         fetcher: Callable[[str], dict] | None = None,
         offline_only: bool = False,
+        min_interval: float = 0.25,
     ):
         self.cache_path = Path(cache_path)
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         self._fetcher = fetcher or _http_get_json
         self.offline_only = offline_only
+        self._min_interval = min_interval if fetcher is None else 0.0
+        self._last_net_call = 0.0
         self._conn = sqlite3.connect(str(self.cache_path))
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS api_cache (cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
@@ -127,7 +141,12 @@ class WikiToolBox:
             return json.loads(row[0])
         if self.offline_only:
             raise RuntimeError(f"Offline cache miss for query: {query[:120]}")
+        if self._min_interval > 0:
+            wait = self._min_interval - (time.monotonic() - self._last_net_call)
+            if wait > 0:
+                time.sleep(wait)
         data = self._fetcher(f"{WIKI_API}?{query}")
+        self._last_net_call = time.monotonic()
         self._conn.execute(
             "INSERT OR REPLACE INTO api_cache (cache_key, payload) VALUES (?, ?)",
             (query, json.dumps(data)),
@@ -211,7 +230,7 @@ class WikiToolBox:
             })
         return {"query": query, "results": results}
 
-    def wiki_list(self, title: str, sort_by: str = "obscure", limit: int = 20) -> dict:
+    def wiki_list(self, title: str, sort_by: str = "obscure", limit: int = 20, with_meta: bool = False) -> dict:
         """Extract candidate items from a Wikipedia 'List of ...' or 'Category:...' page."""
         limit = max(1, min(int(limit), 40))
         title = title.strip()
@@ -251,14 +270,19 @@ class WikiToolBox:
         deduped = list(dict.fromkeys(items))
         scored = [{"title": t, "wordfreq_zipf": phrase_zipf(t)} for t in deduped]
         if sort_by == "obscure":
-            # Prefer genuinely obscure terms (low Zipf, non-empty, reasonable entity length)
-            scored.sort(key=lambda x: (x["wordfreq_zipf"], len(x["title"])))
+            # Prefer genuinely obscure English-readable terms (0 < Zipf <= 3.5 first, then 0.0, then common).
+            scored.sort(key=lambda x: (
+                0 if 0.0 < x["wordfreq_zipf"] <= 3.5 else (1 if x["wordfreq_zipf"] == 0.0 else 2),
+                x["wordfreq_zipf"],
+                len(x["title"]),
+            ))
         selected = scored[:limit]
-        meta = self._fetch_page_meta([s["title"] for s in selected])
-        for entry in selected:
-            info = meta.get(entry["title"], {})
-            entry["views_30d"] = info.get("views_30d")
-            entry["views_bucket"] = info.get("views_bucket", "unknown")
+        if with_meta:
+            meta = self._fetch_page_meta([s["title"] for s in selected])
+            for entry in selected:
+                info = meta.get(entry["title"], {})
+                entry["views_30d"] = info.get("views_30d")
+                entry["views_bucket"] = info.get("views_bucket", "unknown")
         return {
             "source": title,
             "total_candidates_found": len(deduped),
