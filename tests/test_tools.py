@@ -127,6 +127,18 @@ def test_parse_tool_calls():
     assert parse_tool_calls(txt) == [("wiki_search", {"query": "radish"})]
 
 
+def test_parse_tool_calls_without_closing_tag():
+    """Qwen often stops before </tool_call> when max_tokens is tight."""
+    from krillion.agent_env import has_submitted_answer, parse_tool_calls
+
+    txt = (
+        '<think>Put answers in <answer> tags eventually.</think>\n'
+        '<tool_call>{"name": "wiki_list", "arguments": {"title": "List of toy brands"}}'
+    )
+    assert parse_tool_calls(txt) == [("wiki_list", {"title": "List of toy brands"})]
+    assert not has_submitted_answer(txt)
+
+
 def test_krillion_tool_env_episode_and_groundedness(tmp_path):
     tb = WikiToolBox(cache_path=tmp_path / "cache.sqlite", fetcher=_fake_fetcher)
     sheet = Sheet(

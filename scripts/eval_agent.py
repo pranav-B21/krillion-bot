@@ -80,7 +80,7 @@ def main():
     ap.add_argument("--split", choices=["val", "test"], default="val")
     ap.add_argument("--max-turns", type=int, default=4)
     ap.add_argument("--max-guesses", type=int, default=5)
-    ap.add_argument("--max-tokens", type=int, default=512)
+    ap.add_argument("--max-tokens", type=int, default=768)
     ap.add_argument("--temp", type=float, default=0.6)
     ap.add_argument("--match-mode", choices=["strict", "semi_strict"], default="semi_strict")
     ap.add_argument("--cache-path", type=Path, default=DEFAULT_CACHE)

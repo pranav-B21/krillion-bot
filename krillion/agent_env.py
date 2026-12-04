@@ -12,7 +12,16 @@ from krillion.prompts import parse_final_list
 from krillion.reward import CONVEX_TIER_REWARDS, RewardConfig, score_list
 from krillion.tools import TOOL_SCHEMAS, WikiToolBox
 
-TOOL_CALL_RE = re.compile(r"<tool_call\s*>(.*?)</tool_call\s*>", flags=re.I | re.S)
+# Models often omit </tool_call> when generation hits max_tokens; allow end-of-string.
+TOOL_CALL_RE = re.compile(
+    r"<tool_call\s*>(.*?)(?:</tool_call\s*>|\Z)",
+    flags=re.I | re.S,
+)
+_THINKING_RE = re.compile(r"<think\b[^>]*>.*?(?:</think\s*>|\Z)", flags=re.I | re.S)
+_REDACTED_THINKING_RE = re.compile(
+    r"<redacted_thinking\b[^>]*>.*?(?:</redacted_thinking\s*>|\Z)",
+    flags=re.I | re.S,
+)
 
 AGENT_SYSTEM_PROMPT = """You are playing Krillion, where rarer valid answers score much higher:
 Plankton (10) < Too Clever (15) < Schooler (30) < Rare (60) < Deep Cut (85) < One in a Krillion (100).
@@ -44,19 +53,51 @@ def agent_messages(prompt: str, max_guesses: int = 5) -> list[dict]:
     ]
 
 
+def _strip_thinking_blocks(text: str) -> str:
+    text = _REDACTED_THINKING_RE.sub("", text)
+    return _THINKING_RE.sub("", text)
+
+
+def _parse_tool_call_payload(raw: str) -> tuple[str, dict] | None:
+    payload = raw.strip()
+    if not payload:
+        return None
+    try:
+        obj = json.loads(payload)
+    except json.JSONDecodeError:
+        # Truncated JSON: close dangling braces/brackets once.
+        repaired = payload
+        for ch, close in (("{", "}"), ("[", "]")):
+            missing = repaired.count(ch) - repaired.count(close)
+            if missing > 0:
+                repaired += close * missing
+        try:
+            obj = json.loads(repaired)
+        except json.JSONDecodeError:
+            return None
+    name = obj.get("name")
+    args = obj.get("arguments", {})
+    if isinstance(name, str) and isinstance(args, dict):
+        return name, args
+    return None
+
+
 def parse_tool_calls(text: str) -> list[tuple[str, dict]]:
     """Parse <tool_call>{...}</tool_call> blocks from an assistant message."""
     calls = []
     for raw in TOOL_CALL_RE.findall(text):
-        try:
-            obj = json.loads(raw.strip())
-        except json.JSONDecodeError:
-            continue
-        name = obj.get("name")
-        args = obj.get("arguments", {})
-        if isinstance(name, str) and isinstance(args, dict):
-            calls.append((name, args))
+        if parsed := _parse_tool_call_payload(raw):
+            calls.append(parsed)
     return calls
+
+
+def has_submitted_answer(text: str) -> bool:
+    """True when the model emitted a scorable <answer> list (ignore tool-only turns)."""
+    body = TOOL_CALL_RE.sub("", _strip_thinking_blocks(text))
+    if not re.search(r"<answer\s*>", body, flags=re.I):
+        return False
+    guesses = parse_final_list(body)
+    return bool(guesses)
 
 
 def extract_grounded_titles(tool_result: dict) -> set[str]:
@@ -132,10 +173,15 @@ class KrillionToolEnv:
         for turn in range(self.max_turns + 1):
             reply = generate_fn(msgs)
             msgs.append({"role": "assistant", "content": reply})
-            final_text = reply
+            if has_submitted_answer(reply):
+                final_text = reply
 
             calls = parse_tool_calls(reply)
-            if not calls or turn == self.max_turns or "<answer>" in reply.lower():
+            if has_submitted_answer(reply) or turn == self.max_turns:
+                break
+            if not calls:
+                # No tools and no answer — stop instead of spinning.
+                final_text = reply
                 break
 
             responses = []

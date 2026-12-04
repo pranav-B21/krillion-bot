@@ -268,3 +268,100 @@ docs (`CLAUDE.md`, `README.md`, this logbook).
 **Next**
 1. Once `q7b4_rft_list` finishes (freeing Metal GPU), run Phase 1 Dr. GRPO from `adapters/sft_rft_list` (or `adapters/q7b4_rft_list` iter 100) and evaluate on `val` against `rft_list_format_val`.
 2. Run Phase 2 ceiling eval on `val` (`scripts/eval_agent.py`) with a strong model / local Qwen3-4B or Qwen2.5-7B-4bit to measure retrieval headroom before Stage 3 trajectory SFT.
+
+---
+
+## 007 · 2026-12-04 · Claude Code · Parser fix, 7B temperature check, 7B list fine-tune
+
+**Goal:** carry out the next steps from my 004 entry: fix list parsing, reduce 7B language drift, and train a list fine-tune on the 7B model.
+
+**Done**
+- `parse_final_list` now joins every `<answer>` block (7B writes one block per guess; the old parser kept only the last). Test updated.
+- `q7b4_obscure_t07_val`: 7B obscure prompt at temp 0.7.
+- `scripts/prepare_rft.py --style`: sample RFT data with the obscure prompt. 7B 4-bit, 32 samples/prompt, ~85 min →
+  `data/sft/q7b4_rft_obscure` (1,589 train rows: deepcut 649, krillion 40, rare 694; the 1.5B plain run had deepcut 225, krillion 8).
+  `prepare_list_rft.py` → `data/sft/q7b4_rft_obscure_list` (382 train lists, 34 val).
+- LoRA on 7B 4-bit, `configs/lora_7b4_list.yaml` (batch 8, 400 iters, lr 5e-5). Val loss 4.09 → **1.05 at iter 100** → 1.28 / 1.35 / 1.56
+  (train 0.03): overfits after iter 100. Evaluated the iter-100 checkpoint (`adapters/q7b4_rft_list_it100`).
+- Evals (val, native list, temp 1.0, strict/linear): `q7b4_rft_list_it100_val`, `q7b4_native_list_v2_val` (base rerun with fixed parser).
+
+**Results (val, 61 prompts)**
+
+| | 1.5B base | 1.5B list SFT | 7B base | **7B list SFT** |
+|---|---|---|---|---|
+| list max | 13.4 | 32.2 | 34.3 | **41.5 [36.5, 46.4]** |
+| game pts (first valid of 5) | 29.8 | 36.2 | 33.1 | **44.8 [37.5, 52.1]** |
+| greedy pts | 19.4 | 17.2 | 18.9 | **31.9 [24.4, 39.5]** |
+| list valid rate | 36% | 52% | 30% | 46% |
+| lists with Deep Cut+ | 2.3% | 5.1% | 19.0% | 18.4% |
+| answer diversity | 0.84 | 0.58 | 0.78 | 0.65 |
+
+Paired bootstrap, 7B list SFT minus 1.5B list SFT: list max +9.3 [+4.8, +13.8], greedy +14.7 [+7.0, +22.3], game pts +8.6 [0.0, +17.7].
+Minus 7B base: list max +7.2 [+3.0, +11.6], game pts +11.7 [+3.4, +20.5], greedy +13.0 [+4.8, +21.9].
+- Temp 0.7 on the 7B obscure prompt: valid 37% vs 33%, CJK drift 3.6% → 0.7%, same rarity, lower uniqueness (0.60 vs 0.75), game pts unchanged (32.1).
+- The 7B list SFT writes shorter lists (mostly 2–3 guesses) and drifts into Chinese in 2.4% of completions (base 8.6%).
+- Krillion hits: still 0.
+
+**Conclusions**
+- First result clearly above every earlier model on list max and greedy points. The fine-tune keeps the 7B's rarity
+  (Deep Cut rate unchanged) while cutting invalid guesses from 3.4 to 1.6 per list.
+- Val only, 61 prompts, checkpoint picked on val loss. Needs a test run before reporting.
+
+**Next**
+1. Test-split eval of `q7b4_rft_list_it100` and `q7b4` base list (fresh names).
+2. Hand-audit misses of the 7B list SFT.
+3. GRPO from `q7b4_rft_list_it100` using the new convex reward / Dr. GRPO code (entry 006).
+
+---
+
+## 008 · 2026-12-04 · Cursor agent · Dr. GRPO from 1.5B list SFT + Wiki agent ceiling (val)
+
+**Goal:** after `q7b4_rft_list` finished, run Phase 1 Dr. GRPO from `adapters/sft_rft_list`, val list eval, Phase 2 Wikipedia agent ceiling on 16 val prompts, and compare to `rft_list_format_val` / `q7b4_rft_list_it100_val`.
+
+**Done**
+- Waited for concurrent `q7b4_native_list_v2_val` eval to free Metal.
+- **Phase 1 train** `adapters/dr_grpo_list_v1`: `--algo dr_grpo`, 300 prompt groups, `--prompts-per-step 8` → **37 optimizer updates**, **4 skipped** outcome-filter groups; no `--sheet-cap`; `semi_strict` + `convex` reward; init `adapters/sft_rft_list`. Training-rollout means: `list_max` 47.2, `multi_answer_rate` 99.9%, `deepcut_rate` 20.7%.
+- **Phase 1 eval** `dr_grpo_list_v1_val` (val, 61 prompts, native list, strict/linear, temp 1.0).
+- **Phase 2 eval** `q7b_wiki_agent_val16` (val, 16 prompts, `mlx-community/Qwen2.5-7B-Instruct-4bit` + `adapters/q7b4_rft_list_it100`, live Wikipedia, `semi_strict`).
+- `python scripts/compare.py rft_list_format_val q7b4_rft_list_it100_val dr_grpo_list_v1_val`.
+
+**Results (val list eval, key metrics)**
+
+| Run | list_max | game_pts (5) | multi_answer | Deep Cut+ | n_valid_unique | list_pcmd |
+|---|---|---|---|---|---|---|
+| `rft_list_format_val` (1.5B list SFT) | 32.2 [28.5, 35.8] | 36.2 [29.8, 43] | — | 5.1% | 1.77 | — |
+| `q7b4_rft_list_it100_val` | **41.5 [36.5, 46.4]** | **44.8 [37.5, 52.1]** | 100% | **18.4%** | 1.34 | 0.775 |
+| `dr_grpo_list_v1_val` | **41.4 [37.2, 45.6]** | 31.1 [24.8, 37.7] | **100%** | 9.5% | **2.48** | **0.837** |
+
+- Dr. GRPO lifted `list_max` to ~7B-list-SFT level (+9.2 vs 1.5B list SFT) without single-guess collapse; `list_sum` 85.6 vs 55.5 (1.5B) / 68.2 (7B). `game_points_5_guesses` lagged (more invalid slots: `n_invalid` 2.5 vs 1.7 on 1.5B list SFT).
+- **Phase 2 ceiling:** `mean_tool_calls=0`, `list_max=0` on all 16 episodes. Model often emits `<tool_call>…</tool_call>` in the first assistant turn but the episode scored that string as an ungrounded guess (no tool loop). Harness headroom not measurable until multi-turn tool execution is wired for list-trained checkpoints (Stage 3 trajectory SFT).
+
+**Conclusions**
+- Dr. GRPO on 1.5B list SFT is a credible single-turn policy improvement on `list_max` / list breadth; 7B still wins on game score and Deep Cut+ rate. Differences at 61 prompts overlap in bootstrap CIs vs 7B on `list_max`.
+- Phase 2 confirms the retrieval stack works in unit tests but **not** with off-the-shelf list LoRA weights — need tool-format SFT or env-side tool-call parsing on turn 1.
+
+**Next**
+1. Dr. GRPO from `adapters/q7b4_rft_list_it100` (same trainer settings) and val eval.
+2. Fix `KrillionToolEnv` / prompt so first-turn `<tool_call>` triggers execution (or run with a base/instruct model that already follows the tool schema).
+3. Stage 3: collect tool trajectories on train, SFT, then re-run `eval_agent` ceiling on full val.
+4. Optional: `dr_grpo_list_v1` on `test` (do not tune on test).
+
+---
+
+## 009 · 2026-12-04 · Cursor agent · Agent env tool-loop fix (post entry 008)
+
+**Goal:** fix Phase 2 harness so `q7b_wiki_agent_val16` actually executes Wikipedia tools.
+
+**Root cause**
+- Qwen list completions often omit `</tool_call>` (generation stops inside the JSON).
+- `parse_tool_calls` required a closing tag, so `calls=[]` and the loop exited with 0 tools.
+- `has_submitted_answer` used `parse_final_list` on tool-only turns, treating the raw `<tool_call>…` line as a guess and stopping before tool execution.
+
+**Fix**
+- `TOOL_CALL_RE` accepts end-of-string as terminator; light JSON repair for truncated payloads.
+- `has_submitted_answer` strips thinking + tool blocks and requires a real `<answer>` block with parsed guesses.
+- `eval_agent` default `--max-tokens` 512 → 768.
+- Tests cover unclosed `<tool_call>` tags.
+
+**Next**
+- Re-run `scripts/eval_agent` as `q7b_wiki_agent_val16_v2` (same settings) to measure retrieval ceiling.
