@@ -365,3 +365,25 @@ Minus 7B base: list max +7.2 [+3.0, +11.6], game pts +11.7 [+3.4, +20.5], greedy
 
 **Next**
 - Re-run `scripts/eval_agent` as `q7b_wiki_agent_val16_v2` (same settings) to measure retrieval ceiling.
+
+---
+
+## 010 · 2026-12-04 · Cursor agent · Phase 2 agent evals (`q7b_wiki_agent_val16_v2` & `agent_q7b4_base_val16`) + harness fixes
+
+**Goal:** measure the Phase 2 retrieval agent on 16 val prompts with `q7b4_rft_list_it100` and base `Qwen2.5-7B-Instruct-4bit`, diagnose bottlenecks, and fix the remaining tool-loop issues.
+
+**Results (val, limit=16, seed=0, `semi_strict`)**
+
+| Run | Model / Adapter | mean_tool_calls | list_max | Deep Cut+ | first_valid | ungrounded_inv |
+|---|---|---|---|---|---|---|
+| `q7b_wiki_agent_val16_v2` | 7B-4bit + `q7b4_rft_list_it100` | 1.13 | 39.7 [21.6, 59.1] | **31.3%** (5/16) | 37.5% | 1.56 |
+| `agent_q7b4_base_val16` | 7B-4bit base (no adapter) | 3.38 | 3.8 [0.0, 11.3] | 0.0% | 6.3% | **0.06** |
+
+**Diagnostics & fixes landed**
+1. **Missing `wiki_list` titles (`krillion/tools.py`):** In `q7b_wiki_agent_val16_v2`, 9/16 `wiki_list` calls guessed nonexistent Wikipedia titles (e.g. `"List of Sci-Fi movies"` instead of `"List of science fiction films"`). Added automatic `wiki_search` fallback + resolution in `WikiToolBox.wiki_list`.
+2. **Stray `</think>` parsing (`krillion/prompts.py`):** One episode hit `dup=59` (`reward=-9.15`) because an unmatched `</think>` monologue was parsed as guesses. `parse_final_list` now strips text before stray `</think>`.
+3. **Turn-budget exhaustion (`krillion/agent_env.py`):** Base 7B actively explored and verified real entities (`Airfix`, `Catharism`, near-zero hallucination `0.06`), but hit `max_turns=4` mid-tool-call on 10/16 prompts and exited with 0 guesses. Added a final answer-only nudge turn when `max_turns` is reached.
+
+**Next**
+1. Re-run `scripts/eval_agent` with the final-turn fix (`q7b4_rft_list_it100` + base 7B or Qwen3-4B/8B) to get clean Phase 2 ceiling numbers.
+2. Run Dr. GRPO from `adapters/q7b4_rft_list_it100` (Phase 1 on 7B) and/or begin Stage 3 grounded trajectory harvesting on `train`.

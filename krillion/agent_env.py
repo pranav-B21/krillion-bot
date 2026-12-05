@@ -175,13 +175,25 @@ class KrillionToolEnv:
             msgs.append({"role": "assistant", "content": reply})
             if has_submitted_answer(reply):
                 final_text = reply
+                break
 
             calls = parse_tool_calls(reply)
-            if has_submitted_answer(reply) or turn == self.max_turns:
-                break
             if not calls:
-                # No tools and no answer — stop instead of spinning.
                 final_text = reply
+                break
+
+            if turn == self.max_turns:
+                # Tool budget exhausted — prompt once for a final <answer> list.
+                msgs.append({
+                    "role": "user",
+                    "content": (
+                        "Tool limit reached. Do not call any more tools. "
+                        f"Output your final list of up to {self.max_guesses} distinct answers "
+                        "inside <answer> and </answer> tags now, one per line."
+                    ),
+                })
+                final_text = generate_fn(msgs)
+                msgs.append({"role": "assistant", "content": final_text})
                 break
 
             responses = []
@@ -219,7 +231,8 @@ class KrillionToolEnv:
             match_mode=self.match_mode,
             reward_mode="convex",
         )
-        guesses = parse_final_list(final_text)
+        cleaned_final = TOOL_CALL_RE.sub("", _strip_thinking_blocks(final_text))
+        guesses = parse_final_list(cleaned_final)
         base_score = score_list(matcher, guesses, cfg)
 
         # Distinguish grounded misses (likely missing sheet alias) from hallucinated misses.

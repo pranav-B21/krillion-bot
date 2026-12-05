@@ -230,11 +230,7 @@ class WikiToolBox:
             })
         return {"query": query, "results": results}
 
-    def wiki_list(self, title: str, sort_by: str = "obscure", limit: int = 20, with_meta: bool = False) -> dict:
-        """Extract candidate items from a Wikipedia 'List of ...' or 'Category:...' page."""
-        limit = max(1, min(int(limit), 40))
-        title = title.strip()
-        items: list[str] = []
+    def _fetch_list_items(self, title: str) -> list[str]:
         if title.lower().startswith("category:"):
             data = self._api({
                 "action": "query",
@@ -243,29 +239,61 @@ class WikiToolBox:
                 "cmtype": "page",
                 "cmlimit": "200",
             })
-            items = [
+            return [
                 m["title"]
                 for m in data.get("query", {}).get("categorymembers", [])
                 if _is_entity_link(m["title"])
             ]
-        else:
-            data = self._api({
+        data = self._api({
+            "action": "query",
+            "titles": title,
+            "redirects": "1",
+            "prop": "links",
+            "plnamespace": "0",
+            "pllimit": "500",
+        })
+        for page in data.get("query", {}).get("pages", []):
+            if page.get("missing"):
+                continue
+            return [
+                lnk["title"]
+                for lnk in page.get("links", [])
+                if _is_entity_link(lnk["title"])
+            ]
+        return []
+
+    def wiki_list(self, title: str, sort_by: str = "obscure", limit: int = 20, with_meta: bool = False) -> dict:
+        """Extract candidate items from a Wikipedia 'List of ...' or 'Category:...' page.
+
+        If the exact title is missing or has very few links, automatically resolves via
+        Wikipedia search so slight title mismatches still return useful candidates.
+        """
+        limit = max(1, min(int(limit), 40))
+        requested = title.strip()
+        resolved = requested
+        suggested: list[str] = []
+        items = self._fetch_list_items(requested)
+
+        if len(items) < 3:
+            search_data = self._api({
                 "action": "query",
-                "titles": title,
-                "redirects": "1",
-                "prop": "links",
-                "plnamespace": "0",
-                "pllimit": "500",
+                "list": "search",
+                "srsearch": requested,
+                "srlimit": "5",
             })
-            for page in data.get("query", {}).get("pages", []):
-                if page.get("missing"):
+            hits = [h["title"] for h in search_data.get("query", {}).get("search", [])]
+            suggested = hits
+            # Prefer a "List of ..." hit when available, else the top search hit.
+            ordered = sorted(hits, key=lambda t: (0 if t.lower().startswith("list of ") else 1))
+            for cand_title in ordered:
+                if cand_title.lower() == requested.lower():
                     continue
-                items = [
-                    lnk["title"]
-                    for lnk in page.get("links", [])
-                    if _is_entity_link(lnk["title"])
-                ]
-                break
+                cand_items = self._fetch_list_items(cand_title)
+                if len(cand_items) > len(items):
+                    resolved = cand_title
+                    items = cand_items
+                    if len(items) >= 5:
+                        break
 
         deduped = list(dict.fromkeys(items))
         scored = [{"title": t, "wordfreq_zipf": phrase_zipf(t)} for t in deduped]
@@ -283,12 +311,17 @@ class WikiToolBox:
                 info = meta.get(entry["title"], {})
                 entry["views_30d"] = info.get("views_30d")
                 entry["views_bucket"] = info.get("views_bucket", "unknown")
-        return {
-            "source": title,
+        out = {
+            "source": resolved,
             "total_candidates_found": len(deduped),
             "sort_by": sort_by,
             "items": selected,
         }
+        if resolved != requested:
+            out["resolved_from"] = requested
+        if suggested and len(deduped) < 5:
+            out["suggested_pages"] = suggested
+        return out
 
     def wiki_read(self, title: str, max_chars: int = 1200) -> dict:
         """Read the lead summary, categories, and popularity of a Wikipedia page."""

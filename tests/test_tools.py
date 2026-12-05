@@ -167,3 +167,27 @@ def test_krillion_tool_env_episode_and_groundedness(tmp_path):
         assert ep.episode_reward > 1.0
     finally:
         tb.close()
+
+
+def test_tool_budget_exhaustion_prompts_final_answer(tmp_path):
+    tb = WikiToolBox(cache_path=tmp_path / "cache.sqlite", fetcher=_fake_fetcher)
+    sheet = Sheet(
+        key="2026-11-01#1",
+        date="2026-11-01",
+        round=1,
+        prompt="Name a holiday celebrated in Oct, Nov or Dec",
+        category="Work, Money & Society",
+        answers={"Night of the Radishes": ("krillion", 100)},
+    )
+    env = KrillionToolEnv(tb, max_turns=1, max_guesses=3)
+    turns = iter([
+        '<tool_call>{"name": "wiki_search", "arguments": {"query": "radish"}}</tool_call>',
+        '<tool_call>{"name": "wiki_read", "arguments": {"title": "Night of the Radishes"}}</tool_call>',
+        '<answer>\n- Night of the Radishes\n</answer>',
+    ])
+    try:
+        ep = env.run_episode(sheet, lambda _msgs: next(turns))
+        assert ep.tool_calls == 1
+        assert ep.score["hit_krillion"]
+    finally:
+        tb.close()

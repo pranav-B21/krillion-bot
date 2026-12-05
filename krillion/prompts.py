@@ -37,6 +37,9 @@ def list_messages(prompt: str, max_guesses: int = 5) -> list[dict]:
 
 def parse_final_list(text: str) -> list[str]:
     text = re.sub(r"<think\b[^>]*>.*?(?:</think\s*>|\Z)", "", text, flags=re.I | re.S)
+    # If the model omitted the opening <think> tag, drop everything before a stray </think>.
+    if re.search(r"</think\s*>", text, flags=re.I):
+        text = re.split(r"</think\s*>", text, flags=re.I)[-1]
     answers = re.findall(r"<answer\s*>(.*?)(?:</answer\s*>|\Z)", text, flags=re.I | re.S)
     if answers:
         # Some models wrap each guess in its own <answer> block; keep them all.
