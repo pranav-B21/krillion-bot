@@ -1,0 +1,60 @@
+{
+ "name": "q7b_wiki_agent_val16",
+ "backend": "mlx",
+ "model": "mlx-community/Qwen2.5-7B-Instruct-4bit",
+ "adapter": "adapters/q7b4_rft_list_it100",
+ "split": "val",
+ "prompts": 16,
+ "elapsed_seconds": 39.8,
+ "max_turns": 4,
+ "max_guesses": 5,
+ "match_mode": "semi_strict",
+ "mean_tool_calls": 0.0,
+ "episode_reward": [
+  -0.3094,
+  -0.3281,
+  -0.3
+ ],
+ "list_max": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "list_sum": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "n_valid_unique": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "hit_deepcut_or_better": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "hit_krillion": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "first_valid": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "first_deepcut_or_better": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "first_krillion": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "mean_grounded_invalid": 0.0,
+ "mean_ungrounded_invalid": 1.5
+}
